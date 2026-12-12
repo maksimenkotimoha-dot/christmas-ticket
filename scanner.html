@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f5f1">
+  <title>Сканер квитків</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="./config.js"></script>
+  <style>
+    *{box-sizing:border-box}body{margin:0;padding:22px;background:#f4f5f1;color:#29392e;font-family:Arial,sans-serif;text-align:center}
+    main{max-width:520px;margin:auto}h1{font-size:25px;margin:16px 0 8px}.sub{color:#69766c;line-height:1.5}
+    #reader{width:100%;max-width:430px;margin:22px auto;background:#fff;border-radius:18px;overflow:hidden}
+    button{border:0;border-radius:12px;padding:15px 24px;background:#315d3e;color:white;font-size:17px}
+    #status{min-height:54px;margin:18px auto;font-weight:700;line-height:1.45}
+    .small{font-size:13px;color:#7b857d;line-height:1.5}
+  </style>
+</head>
+<body>
+<main>
+  <h1>Реєстрація гостей</h1>
+  <p class="sub">Наведіть камеру на QR-код запрошення.</p>
+  <div id="reader"></div>
+  <button id="start" type="button">Увімкнути камеру</button>
+  <div id="status">Очікуємо запуск камери…</div>
+  <p class="small">Якщо браузер запитає дозвіл на камеру — натисніть «Дозволити».</p>
+</main>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const key = params.get("key") || "";
+  const apiUrl = window.TICKET_CONFIG && window.TICKET_CONFIG.API_URL;
+  const statusEl = document.getElementById("status");
+  const startBtn = document.getElementById("start");
+  let qr = null, running = false, busy = false, lastText = "", lastAt = 0;
+
+  function status(message, color="#29392e"){ statusEl.textContent=message; statusEl.style.color=color; }
+  function jsonp(action, extra, onSuccess, onError) {
+    const cb = "ticket_cb_" + Date.now() + "_" + Math.floor(Math.random()*100000);
+    const script = document.createElement("script");
+    const query = new URLSearchParams({...extra, action, callback:cb, _:String(Date.now())});
+    let finished = false;
+    const cleanup = () => { if(finished)return; finished=true; clearTimeout(timer); delete window[cb]; script.remove(); };
+    const timer = setTimeout(() => { cleanup(); onError(new Error("Час очікування відповіді сервера вичерпано.")); }, 12000);
+    window[cb] = data => { cleanup(); onSuccess(data); };
+    script.onerror = () => { cleanup(); onError(new Error("Не вдалося зв'язатися із сервером.")); };
+    script.src = apiUrl + (apiUrl.includes("?") ? "&" : "?") + query.toString();
+    document.body.appendChild(script);
+  }
+  async function restart() {
+    busy=false;
+    if(!running) {
+      try { await qr.start({facingMode:"environment"},{fps:8,qrbox:{width:240,height:240}},onScan); running=true; }
+      catch(e){ status("Не вдалося запустити камеру. Перевірте дозвіл браузера та відкрийте сторінку безпосередньо в Safari або Chrome.", "#b3261e"); startBtn.hidden=false; }
+    }
+  }
+  async function onScan(decoded) {
+    if(busy) return;
+    const now=Date.now();
+    if(decoded===lastText && now-lastAt<4000) return;
+    lastText=decoded; lastAt=now; busy=true;
+    status("QR-код зчитано. Перевіряємо…");
+    try { if(running){await qr.stop();running=false;} } catch(e){}
+    jsonp("scan",{key,qr:decoded}, result => {
+      if(result && result.ok) status("✓ СКАНУВАННЯ УСПІШНЕ","#16803c");
+      else status("✕ "+((result&&result.message)||"Не вдалося підтвердити квиток."),"#b3261e");
+      setTimeout(restart,2200);
+    }, err => { status(err.message,"#b3261e"); setTimeout(restart,3000); });
+  }
+  startBtn.addEventListener("click", async () => {
+    if(!key){status("У посиланні немає ключа сканера.","#b3261e");return;}
+    if(!apiUrl || apiUrl.includes("PASTE_YOUR")){status("Спочатку налаштуйте адресу Apps Script у config.js.","#b3261e");return;}
+    if(!window.isSecureContext){status("Камера потребує захищеного HTTPS-з'єднання.","#b3261e");return;}
+    if(!window.Html5Qrcode){status("Не завантажилася бібліотека сканера. Перевірте інтернет.","#b3261e");return;}
+    startBtn.disabled=true;
+    try { qr=new Html5Qrcode("reader"); await qr.start({facingMode:"environment"},{fps:8,qrbox:{width:240,height:240}},onScan); running=true; startBtn.hidden=true; status("Камера активна. Очікуємо квиток…","#315d3e"); }
+    catch(e){status("Не вдалося запустити камеру: "+(e.message||e),"#b3261e");startBtn.disabled=false;}
+  });
+})();
+</script>
+</body>
+</html>

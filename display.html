@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f5f1">
+  <title>Реєстрація гостей</title>
+  <script src="./config.js"></script>
+  <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f5f1;color:#344538;font-family:Arial,sans-serif;text-align:center;transition:background .25s}
+    main{padding:32px;width:100%}.icon{font-size:clamp(55px,9vw,92px);margin-bottom:20px}h1{font-size:clamp(32px,6vw,68px);margin:0 0 18px}p{font-size:clamp(17px,2.4vw,27px);color:#778078}
+    .success{background:#e1f3e4;color:#176b32}.success p{color:#39794a}
+    #connection{position:fixed;bottom:16px;font-size:13px;color:#8a938b}
+  </style>
+</head>
+<body>
+<main>
+  <div class="icon" id="icon">✦</div>
+  <h1 id="title">Очікуємо на гостей</h1>
+  <p id="description">Готові приймати наступний квиток.</p>
+</main>
+<div id="connection">Підключення…</div>
+<script>
+(() => {
+  const key = new URLSearchParams(location.search).get("key") || "";
+  const apiUrl = window.TICKET_CONFIG && window.TICKET_CONFIG.API_URL;
+  let lastId=0, timer=null, pollBusy=false;
+  const $ = id => document.getElementById(id);
+  function jsonp(action, extra, success, failure) {
+    const cb="ticket_display_"+Date.now()+"_"+Math.floor(Math.random()*100000);
+    const script=document.createElement("script");
+    const q=new URLSearchParams({...extra,action,callback:cb,_:String(Date.now())});
+    let done=false;
+    const cleanup=()=>{if(done)return;done=true;clearTimeout(timeout);delete window[cb];script.remove();};
+    const timeout=setTimeout(()=>{cleanup();failure(new Error("timeout"));},12000);
+    window[cb]=data=>{cleanup();success(data);};
+    script.onerror=()=>{cleanup();failure(new Error("network"));};
+    script.src=apiUrl+(apiUrl.includes("?")?"&":"?")+q.toString();
+    document.body.appendChild(script);
+  }
+  function waiting(){
+    document.body.className="";
+    $("icon").textContent="✦";
+    $("title").textContent="Очікуємо на гостей";
+    $("description").textContent="Готові приймати наступний квиток.";
+  }
+  function success(event){
+    clearTimeout(timer);
+    document.body.className="success";
+    $("icon").textContent="✓";
+    $("title").textContent=event.message||"КВИТОК ДІЙСНИЙ";
+    $("description").textContent="Ласкаво просимо на наш різдвяний захід!";
+    timer=setTimeout(waiting,3000);
+  }
+  function poll(){
+    if(pollBusy)return;
+    pollBusy=true;
+    jsonp("poll",{key,after:String(lastId)},event=>{
+      pollBusy=false;
+      $("connection").textContent="Система підключена";
+      if(event&&event.id>lastId){lastId=event.id;success(event);}
+      setTimeout(poll,900);
+    },()=>{
+      pollBusy=false;
+      $("connection").textContent="Немає зв'язку. Повторне підключення…";
+      setTimeout(poll,2500);
+    });
+  }
+  if(!key || !apiUrl || apiUrl.includes("PASTE_YOUR")){
+    $("title").textContent="Потрібне налаштування";
+    $("description").textContent="Перевірте ключ дисплея та адресу сервера.";
+    $("connection").textContent="Не підключено";
+  } else {
+    jsonp("init",{key},data=>{
+      lastId=Number(data.lastId||0);
+      waiting();
+      $("connection").textContent="Система підключена";
+      poll();
+    },()=>{
+      $("title").textContent="Не вдалося підключитися";
+      $("description").textContent="Перевірте адресу сервера та ключ дисплея.";
+      $("connection").textContent="Помилка підключення";
+      setTimeout(()=>location.reload(),4000);
+    });
+  }
+})();
+</script>
+</body>
+</html>
